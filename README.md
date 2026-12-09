@@ -1,144 +1,110 @@
 # Timing Path Explainer
 
-Đọc báo cáo timing của Vivado, Quartus, Cadence Genus/Tempus và OpenSTA ngay trên trình duyệt: mỗi path được tách ra xem trễ nằm ở đâu, kèm gợi ý cách sửa. Báo cáo không bị gửi đi đâu.
+Read FPGA and ASIC timing reports from Vivado, Quartus, Cadence Genus/Tempus and OpenSTA right in your browser. Each path is broken down to show where its delay goes, the worst registers are grouped into hotspots, and every failing path gets a likely fix. Reports never leave your machine.
 
-*Reads timing reports from Vivado, Quartus, Cadence Genus/Tempus and OpenSTA in the browser, shows where each path's delay goes and suggests a fix. Nothing is uploaded. [English below](#english).*
+![Timing Path Explainer analyzing a Vivado report with four failing paths](docs/screenshot-light.png)
 
-![Timing Path Explainer phân tích một báo cáo Vivado có 4 path lỗi](docs/screenshot-light.png)
-
-**Dùng thử:** https://nguyendinhnhatnguyen.github.io/timing-path-explainer/
+**Try it:** https://nguyendinhnhatnguyen.github.io/timing-path-explainer/
 
 ---
 
-## Truy cập
+## Access
 
-### Cách 1: Dùng online
+### Option 1: Online
 
-Mở https://nguyendinhnhatnguyen.github.io/timing-path-explainer/ trên trình duyệt. Không cần cài gì, không cần đăng nhập.
+Open https://nguyendinhnhatnguyen.github.io/timing-path-explainer/ in any modern browser. Nothing to install, no sign-in.
 
-### Cách 2: Chạy trên máy
+### Option 2: Run it locally
 
-Cần Git và một trong hai: Node.js 18 trở lên, hoặc Python 3.
+You need Git and either Node.js 18+ or Python 3.
 
 ```bash
 git clone https://github.com/NguyenDinhNhatNguyen/timing-path-explainer.git
 cd timing-path-explainer
 
-# Dùng Node.js
+# with Node.js
 npm start
 
-# hoặc dùng Python
+# or with Python
 python3 -m http.server 8000 --directory site
 ```
 
-Sau đó mở http://localhost:8000.
+Then open http://localhost:8000.
 
-> Mở thẳng file `site/index.html` (đường dẫn `file://`) thì trang vẫn chạy với báo cáo bạn dán vào, nhưng các nút **Mẫu** không tải được do trình duyệt chặn đọc file cục bộ. Hãy chạy qua một server như trên.
+> Opening `site/index.html` directly (a `file://` URL) still works for reports you paste in, but the **Samples** buttons will not load because browsers block reading local files. Use a local server as shown above.
 
-### Cách 3: Đưa lên GitHub Pages của riêng bạn (khi fork repo)
+### Option 3: Host your own copy on GitHub Pages
 
-1. Fork repo này.
-2. Vào **Settings → Pages**, ở mục **Build and deployment → Source** chọn **GitHub Actions**.
-3. Push một commit lên nhánh `main`. Workflow `.github/workflows/pages.yml` sẽ chạy test rồi đăng thư mục `site/`.
-4. Link có dạng `https://<tên-tài-khoản>.github.io/timing-path-explainer/`, xem ở tab **Actions** hoặc **Settings → Pages**.
+1. Fork this repository.
+2. Go to **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
+3. Push a commit to `main`. The workflow in `.github/workflows/pages.yml` runs the tests, then publishes the `site/` folder.
+4. Your copy will be at `https://<your-username>.github.io/timing-path-explainer/` (also shown under **Actions** and **Settings → Pages**).
 
-## Cách dùng
+## Usage
 
-1. Chọn tab công cụ: **Vivado**, **Quartus**, **Cadence Genus / Tempus** hoặc **OpenSTA / PrimeTime**.
-2. Xuất báo cáo bằng lệnh hiện trong tab (có nút **Chép**). Ví dụ với Vivado, trên checkpoint đã route:
+1. Pick a tool tab: **Vivado**, **Quartus**, **Cadence Genus / Tempus** or **OpenSTA / PrimeTime**.
+2. Export a report with the command shown in that tab (there is a **Copy** button). For Vivado, on a routed checkpoint:
    ```tcl
    report_timing -delay_type max -max_paths 50 -nworst 1 -sort_by slack -file timing_paths.rpt
    ```
-3. Dán nội dung vào ô, kéo thả file vào, hoặc bấm **Nhập file**, rồi bấm **Phân tích**.
-4. Đọc kết quả:
-   - **Kết luận** ở trên cùng: số path lỗi, slack tệ nhất và các nguyên nhân chính.
-   - **Các số tổng**: WNS, TNS, WHS, Fmax (Quartus), vi phạm design rule (Tempus).
-   - **Điểm nóng**: các register xuất hiện nhiều nhất ở đầu và cuối các path lỗi.
-   - **Từng path**: thanh chia trễ logic, trễ dây và phần clock so với thời gian yêu cầu, gợi ý cách sửa, và mục **Xem từng bước** để xem trễ theo từng cell, net và module.
+3. Paste the report, drop the file onto the text box, or click **Import file**, then click **Analyze**.
+4. Read the results:
+   - **Verdict**: how many paths fail, the worst slack, and the main causes.
+   - **Summary figures**: WNS, TNS, WHS, Fmax against target (Quartus), design-rule violations (Tempus).
+   - **Hotspots**: the start and end registers that appear most often among failing paths.
+   - **Each path**: a bar splitting logic, routing and clock effects against the required time, suggested fixes, and **Step by step** with delay per cell, net and module.
 
-Chưa có báo cáo trong tay thì bấm các nút **Mẫu** (● lỗi timing, ● đạt timing). Mẫu là dữ liệu giả lập, không lấy từ thiết kế thật.
+No report at hand? Use the **Samples** buttons (● failing, ● passing). Samples are made up and do not come from a real design.
 
-Nếu bạn dán báo cáo của công cụ khác tab đang chọn, trang sẽ cảnh báo và hỏi có muốn chuyển tab không. Đổi tab thì kết quả cũ được xoá.
+If you paste a report from a different tool than the selected tab, the page warns you and offers to switch instead of switching on its own. Switching tabs clears the previous result.
 
-## Công cụ hỗ trợ
+## Supported tools
 
-| Công cụ | File | Mức hỗ trợ |
+| Tool | Input | Support |
 |---|---|---|
-| AMD Vivado | `report_timing`, `report_timing_summary` | Đầy đủ: từng cell và net, vị trí trên chip, fanout, BRAM/DSP, carry chain, CDC, reset |
-| Intel Quartus | `<revision>.sta.rpt`, bản tóm tắt dạng text | Đầy đủ ở mức bảng path: Fmax so với mục tiêu, thiếu `.sdc`, độ rộng xung, theo corner |
-| Cadence Genus | `report_timing` | Đầy đủ: trễ theo module, bộ cộng ripple, cell fanout lớn, transition chậm |
-| Cadence Tempus | `report_timing`, `report_constraint -all_violators` | Đầy đủ: trễ theo module, buffer do Innovus chèn, vi phạm design rule |
-| OpenSTA / OpenROAD, Synopsys PrimeTime | `report_checks`, `report_timing` | Beta: slack, điểm đầu, điểm cuối, clock |
-| Lattice, Gowin, Microchip Libero, Efinix, Design Compiler | | Chưa hỗ trợ. Gửi file mẫu để được ưu tiên |
+| AMD Vivado | `report_timing`, `report_timing_summary` | Full: per-cell and per-net delays, placement, fanout, BRAM/DSP, carry chains, CDC, async reset |
+| Intel Quartus | `<revision>.sta.rpt`, plain-text summary | Full at path-table level: Fmax vs. target, missing `.sdc`, minimum pulse width, per-corner slack |
+| Cadence Genus | `report_timing` | Full: delay by module, ripple-carry adders, high-fanout cells, slow transitions |
+| Cadence Tempus | `report_timing`, `report_constraint -all_violators` | Full: delay by module, buffers inserted by Innovus, design-rule violations |
+| OpenSTA / OpenROAD, Synopsys PrimeTime | `report_checks`, `report_timing` | Beta: slack, start, end and clocks |
+| Lattice, Gowin, Microchip Libero, Efinix, Design Compiler | | Not yet. Send a sample report to move a tool up the list |
 
-Gợi ý sửa dựa trên quy tắc, là điểm bắt đầu để điều tra, không thay cho sign-off.
+Suggestions come from rules and are a starting point for investigation, not sign-off advice.
 
-## Quyền riêng tư
+## Privacy
 
-Toàn bộ việc đọc và phân tích chạy bằng JavaScript trong trình duyệt của bạn. Trang không có server phía sau, không gửi báo cáo đi đâu và không lưu nội dung báo cáo. Trang chỉ nhớ ngôn ngữ, giao diện sáng/tối và tab bạn chọn lần trước.
+All parsing and analysis runs in JavaScript inside your browser. There is no backend: reports are never uploaded and their content is not stored. The page only remembers your language, light/dark choice and last tab.
 
-## Cấu trúc
+## Project layout
 
 ```
 site/
-  index.html            giao diện và CSS
-  js/common.js          kiểu dữ liệu path dùng chung, nhóm theo module, điểm nóng
-  js/parsers/*.js       mỗi công cụ một parser: vivado, quartus, cadence (Genus + Tempus), sta
-  js/rules.js           quy tắc gợi ý; mỗi quy tắc trả về một khoá, chữ nằm ở i18n.js
-  js/i18n.js            toàn bộ chữ tiếng Việt và tiếng Anh
-  js/app.js             tab công cụ, nhập liệu, hiển thị
-  samples/              báo cáo mẫu giả lập, một bản lỗi và một bản đạt cho mỗi công cụ
+  index.html            markup and styles
+  js/common.js          shared path model, module grouping, hotspots
+  js/parsers/*.js       one parser per tool: vivado, quartus, cadence (Genus + Tempus), sta
+  js/rules.js           fix-suggestion rules; each returns a key, the wording lives in i18n.js
+  js/i18n.js            all user-facing text, in Vietnamese and English
+  js/app.js             tool tabs, input handling, rendering
+  samples/              made-up reports, one failing and one passing per tool
 tests/
-  run.js                đọc mọi mẫu, áp dụng quy tắc và kiểm tra kết quả
+  run.js                parses every sample, applies the rules, checks the results
 ```
 
-Không có bước build và không có thư viện ngoài.
+No build step and no dependencies.
 
-## Chạy test
+## Tests
 
 ```bash
 npm test
 ```
 
-Muốn thử với báo cáo của chính bạn: đặt file vào `tests/fixtures/` (thư mục này đã nằm trong `.gitignore`), thêm một dòng kiểm tra vào `tests/run.js`, rồi chạy lại.
+To try your own reports, put them in `tests/fixtures/` (ignored by Git), add a check to `tests/run.js`, and run the tests again.
 
-## Góp ý và yêu cầu hỗ trợ
+## Feedback and tool requests
 
-- Mở một [issue](https://github.com/NguyenDinhNhatNguyen/timing-path-explainer/issues), hoặc gửi email tới ndnnforwork@gmail.com (nút **Yêu cầu / Hỗ trợ** trên trang).
-- Báo lỗi đọc file thì kèm phiên bản công cụ và một báo cáo mẫu. Đừng gửi báo cáo có thông tin mật của công ty.
+- Open an [issue](https://github.com/NguyenDinhNhatNguyen/timing-path-explainer/issues), or email ndnnforwork@gmail.com (the **Request / Support** button on the page).
+- For a report that does not parse, include the tool version and a sample report. Do not send reports containing confidential company data.
 
-## Giấy phép
-
-[MIT](LICENSE)
-
----
-
-## English
-
-**Try it:** https://nguyendinhnhatnguyen.github.io/timing-path-explainer/
-
-### Access
-
-- **Online:** open the link above. Nothing to install, no sign-in.
-- **Locally:** clone the repo, then run `npm start` (Node.js 18+) or `python3 -m http.server 8000 --directory site`, and open http://localhost:8000. Opening `site/index.html` directly works for pasted reports, but the sample buttons need a local server.
-- **Your own GitHub Pages (fork):** in **Settings → Pages**, set **Source** to **GitHub Actions**, then push to `main`. The workflow tests and publishes `site/`.
-
-### Use
-
-1. Pick a tool tab and export the report with the command shown there.
-2. Paste it, drop the file, or click **Import file**, then **Analyze**.
-3. Read the verdict, the summary figures, the hotspots, and each path's delay bar, suggested fix and step-by-step breakdown.
-
-Pasting another tool's report shows a warning instead of switching tabs on its own. Switching tabs clears the previous result.
-
-### Privacy
-
-Everything runs in your browser. There is no server, reports are never uploaded, and their content is not stored. Only your language, theme and last tab are remembered.
-
-### Development
-
-No build step and no dependencies. `npm test` parses every sample and checks the results. Parsers live in `site/js/parsers/`, rules in `site/js/rules.js`, all text in `site/js/i18n.js`.
-
-### License
+## License
 
 [MIT](LICENSE)
