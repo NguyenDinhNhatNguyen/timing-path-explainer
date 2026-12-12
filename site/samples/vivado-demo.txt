@@ -47,7 +47,7 @@ Slack (VIOLATED) :        -1.087ns  (required time - arrival time)
 Slack (VIOLATED) :        -0.684ns  (required time - arrival time)
   Source:                 ctrl_en_reg/C
                             (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@2.500ns period=5.000ns})
-  Destination:            buf_reg[127][5]/CE
+  Destination:            buf_mem_reg[127][5]/CE
                             (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@2.500ns period=5.000ns})
   Path Group:             clk
   Path Type:              Setup (Max at Slow Process Corner)

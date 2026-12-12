@@ -5,6 +5,11 @@
   TPE.MAIL = MAIL;
   TPE.T = {
   vi: {
+    rtlLoad: 'Nạp RTL (tuỳ chọn)', rtlClear: 'Bỏ RTL', rtlHint: 'Nạp file Verilog, SystemVerilog hoặc VHDL để nối từng path với dòng code tạo ra nó. File cũng chỉ xử lý trong trình duyệt.',
+    rtlInfo: (f, m, ok, tot) => `${f} file RTL, ${m} module · nối được ${ok}/${tot} path`, rtlNone: 'Không tìm thấy path này trong RTL đã nạp.',
+    role: {start:'Bắt đầu', mid:'Đi qua', end:'Kết thúc'}, vClose: 'Đóng', vSteps: 'Các điểm trên path (theo báo cáo)', vSrc: 'Mã RTL',
+    vNoMap: 'chưa nối được', vDecl: 'khai báo dòng', vAsg: 'gán giá trị dòng', vLgSel: 'Đang chọn', vLgAsg: 'Dòng gán giá trị', vLgDecl: 'Dòng khai báo',
+    vNote: '· nối bằng tên tín hiệu, có thể lệch nếu công cụ đã đổi tên',
     vFail: (n, tot) => `${n}/${tot} path setup bị lỗi`, vFailEp: (n, tot) => `${n}${tot ? '/' + tot : ''} endpoint lỗi setup`, vFailShort: 'Thiết kế chưa đạt timing',
     vWorst: w => `Slack tệ nhất ${w} ns, tại`, vTns: v => `Tổng slack âm ${v} ns`,
     vNoSdc: 'Setup lỗi chỉ vì thiếu ràng buộc clock', vNoSdcSub: f => `Quartus mặc định kiểm tra mọi path theo 1 GHz.${f ? ` Fmax thật là ${f} MHz.` : ''} Thêm create_clock vào file .sdc là hết lỗi.`,
@@ -77,6 +82,11 @@
       tight: (sl, p) => `Đạt timing nhưng slack chỉ còn ${sl} ns (${p} chu kỳ). Chỉ một thay đổi nhỏ cũng có thể làm path này lỗi.`}
   },
   en: {
+    rtlLoad: 'Load RTL (optional)', rtlClear: 'Remove RTL', rtlHint: 'Load Verilog, SystemVerilog or VHDL files to link each path to the lines that create it. They are only processed in your browser too.',
+    rtlInfo: (f, m, ok, tot) => `${f} RTL ${f > 1 ? 'files' : 'file'}, ${m} ${m > 1 ? 'modules' : 'module'} · ${ok}/${tot} paths linked`, rtlNone: 'This path was not found in the loaded RTL.',
+    role: {start:'Start', mid:'Through', end:'End'}, vClose: 'Close', vSteps: 'Points on the path (from the report)', vSrc: 'RTL source',
+    vNoMap: 'not linked', vDecl: 'declared at line', vAsg: 'assigned at line', vLgSel: 'Selected', vLgAsg: 'Assignment', vLgDecl: 'Declaration',
+    vNote: '· linked by signal name, may be off if the tool renamed it',
     vFail: (n, tot) => `${n} of ${tot} setup paths fail`, vFailEp: (n, tot) => `${n}${tot ? ' of ' + tot : ''} endpoints fail setup`, vFailShort: 'The design does not meet timing',
     vWorst: w => `Worst slack ${w} ns, into`, vTns: v => `Total negative slack ${v} ns`,
     vNoSdc: 'Setup fails only because the clock is unconstrained', vNoSdcSub: f => `Quartus checks every path against 1 GHz by default.${f ? ` The real Fmax is ${f} MHz.` : ''} Adding create_clock to an .sdc file clears it.`,

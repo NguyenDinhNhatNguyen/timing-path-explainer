@@ -12,12 +12,12 @@ const TOOLS = [
 report_timing -delay_type max -max_paths 50 -nworst 1 \\
   -sort_by slack -file timing_paths.rpt
 report_timing_summary -max_paths 10 -file timing_summary.rpt`,
-   samples:[{f:'samples/vivado-demo.txt', vi:'Lỗi timing', en:'Failing', st:'bad'},
-            {f:'samples/vivado-pass.txt', vi:'Đạt timing', en:'Passing', st:'good'}]},
+   samples:[{f:'samples/vivado-demo.txt', vi:'Lỗi timing', en:'Failing', st:'bad', rtl:['demo_top.v']},
+            {f:'samples/vivado-pass.txt', vi:'Đạt timing', en:'Passing', st:'good', rtl:['demo_uart_top.v', 'uart.v']}]},
   {id:'quartus', name:'Quartus', parsers:['quartus'], accept:'.rpt,.txt',
    cmd:`quartus_sta <project> -c <revision>
 # report: output_files/<revision>.sta.rpt`,
-   samples:[{f:'samples/quartus-demo.txt', vi:'Lỗi timing', en:'Failing', st:'bad'},
+   samples:[{f:'samples/quartus-demo.txt', vi:'Lỗi timing', en:'Failing', st:'bad', rtl:['fir.v']},
             {f:'samples/quartus-pass.txt', vi:'Đạt timing', en:'Passing', st:'good'}]},
   {id:'cadence', name:'Cadence Genus / Tempus', parsers:['tempus', 'genus'], accept:'.rpt,.txt',
    cmd:`# Genus
@@ -26,7 +26,7 @@ report_timing -max_paths 10 > timing.rpt
 report_timing -check_type setup -max_paths 10 > setup.rpt
 report_timing -check_type hold -max_paths 10 > hold.rpt
 report_constraint -all_violators > violators.rpt`,
-   samples:[{f:'samples/genus-demo.txt', vi:'Genus lỗi timing', en:'Genus, failing', st:'bad'},
+   samples:[{f:'samples/genus-demo.txt', vi:'Genus lỗi timing', en:'Genus, failing', st:'bad', rtl:['mac.v']},
             {f:'samples/genus-pass.txt', vi:'Genus đạt timing', en:'Genus, passing', st:'good'},
             {f:'samples/tempus-demo.txt', vi:'Tempus lỗi timing', en:'Tempus, failing', st:'bad'},
             {f:'samples/tempus-pass.txt', vi:'Tempus đạt timing', en:'Tempus, passing', st:'good'}]},
@@ -42,6 +42,7 @@ report_timing -delay_type max -max_paths 10 > timing.rpt`,
 const toolOf = id => TOOLS.find(t => t.id === id);
 const parserTool = pid => TOOLS.find(t => (t.parsers || []).includes(pid));
 
+let rtlFiles = [], rtlIdx = null;
 let lang = 'vi', tab = 'vivado', raw = '', origin = null, res = {tool:'', paths:[], sum:{}}, theme = 'auto';
 try { lang = localStorage.getItem('tpe-lang') || ((navigator.language || '').startsWith('vi') ? 'vi' : 'en'); tab = localStorage.getItem('tpe-tab') || tab; theme = localStorage.getItem('tpe-theme') || 'auto'; localStorage.removeItem('tpe-last'); } catch (e) {}
 if (!toolOf(tab)) tab = 'vivado';
@@ -61,7 +62,7 @@ function drawTabs() {
       <p class="small" style="margin:10px 0 0">Email: ${esc(TPE.MAIL)}</p></div>`;
   } else {
     $('panel').innerHTML = `<div><div class="cmdhead"><b>${esc(L.exportHow)}</b><button id="cmdCopy">${esc(L.copy)}</button></div><pre>${esc(T0.cmd)}</pre></div>
-      <div><b>${esc(L.samples)}</b> <span class="small">${esc(L.sampleNote)}</span><div class="sbtns">${T0.samples.map((s, i) => `<button data-s="${i}"><i class="dot ${s.st}"></i>${esc(s[lang])}</button>`).join('')}</div>
+      <div><b>${esc(L.samples)}</b> <span class="small">${esc(L.sampleNote)}</span><div class="sbtns">${T0.samples.map((s, i) => `<button data-s="${i}"><i class="dot ${s.st}"></i>${esc(s[lang])}${s.rtl ? '<span class="rtag">+RTL</span>' : ''}</button>`).join('')}</div>
       <p class="small" style="margin:10px 0 0">${esc(L.accepts)}: ${esc(T0.accept)}</p>${T0.beta ? `<p class="small betanote">${esc(L.beta)}</p>` : ''}</div>`;
     $('cmdCopy').addEventListener('click', e => copy(T0.cmd, e.currentTarget));
     $('panel').querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => loadSample(T0.samples[+b.dataset.s])));
@@ -72,11 +73,14 @@ function drawTabs() {
 function setTab(id, keep) {
   tab = id; try { localStorage.setItem('tpe-tab', id); } catch (e) {}
   drawTabs();
-  if (!keep) { $('src').value = ''; $('onlyBad').checked = false; raw = ''; origin = null; res = {tool:'', paths:[], sum:{}}; render(); }
+  if (!keep) { $('src').value = ''; $('onlyBad').checked = false; raw = ''; origin = null; res = {tool:'', paths:[], sum:{}}; setRtl([]); }
 }
 function loadSample(s) {
   $('msg').textContent = '…';
-  fetch(s.f).then(r => r.text()).then(txt => { $('src').value = txt; run(txt, s); }).catch(() => { $('msg').textContent = 'Không tải được mẫu / Could not load sample'; });
+  const get = f => fetch(f).then(r => { if (!r.ok) throw new Error(f); return r.text(); });
+  Promise.all([get(s.f), ...(s.rtl || []).map(f => get('samples/rtl/' + f).then(text => ({name:f, text})))])
+    .then(([txt, ...rtl]) => { $('src').value = txt; setRtl(rtl, true); run(txt, s); })
+    .catch(() => { $('msg').textContent = 'Không tải được mẫu / Could not load sample'; });
 }
 
 // ---------- analysis ----------
@@ -113,6 +117,7 @@ function setVerdict(state, title, sub, chips) {
 
 function render() {
   const L = t(), {paths, sum, tool} = res, out = $('out');
+  rtlInfo();
   const meta = [sum.design, sum.device, sum.tool].filter(Boolean).join(' · ');
   const tnote = tool === 'quartus' && paths.length ? L.qnote : (tool === 'genus' || tool === 'tempus') && paths.length ? L.anote : '';
   $('note').textContent = [origin ? (origin.real ? L.note.real : L.note.demo) : '', meta, tnote].filter(Boolean).join(' ');
@@ -218,12 +223,90 @@ function pathHTML(p, L, w) {
       <div class="stepwrap"><table><thead><tr><th>${esc(L.stepT[0])}</th><th>${esc(L.stepT[1])}</th><th class="n">${esc(L.stepT[2])}</th><th class="n">${esc(L.stepT[3])}</th></tr></thead><tbody>${
         p.steps.slice(0, 150).map(s => `<tr><td><code>${esc(s.name)}</code>${s.loc ? ` <span class="small">${esc(s.loc)}</span>` : ''}</td><td>${esc(s.type || '')}</td><td class="n">${s.fo ?? ''}</td><td class="n">${s.delay != null ? s.delay.toFixed(3) : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
   }
-  return `<article class="path ${bad ? 'bad' : 'ok'}">
+  return `<article class="path ${bad ? 'bad' : 'ok'}" data-pi="${res.paths.indexOf(p)}">
     <div class="sl"><b>${fmt(p.slack)}</b><span class="small">ns · ${esc(L.kind[p.kind])}</span></div>
     <div><div class="ends"><code>${esc(p.src)}</code><span class="small">→</span><code>${esc(p.dst)}</code></div>
-      <div class="small">${esc(meta)}</div>${bar}${det}</div>
+      <div class="small">${esc(meta)}</div>${rtlChips(p, L)}${bar}${det}</div>
     <ul class="hints">${p.hints.length ? p.hints.map(h => `<li class="${h[0]}"><span class="tag2">${esc(L.L[h[0]])}</span>${esc(hintText(L, h))}</li>`).join('') : `<li class="none">${esc(L.ok)}</li>`}</ul></article>`;
 }
+
+// ---------- RTL source linking ----------
+function setRtl(files, quiet) {
+  rtlFiles = files; rtlIdx = files.length ? TPE.rtl.index(files) : null;
+  res.paths.forEach(p => p.rtl = null);
+  if (!quiet) render();
+}
+function rtlOf(p) { if (!rtlIdx) return []; if (!p.rtl) p.rtl = TPE.rtl.resolve(p, rtlIdx); return p.rtl; }
+function rtlChips(p, L) {
+  if (!rtlIdx) return '';
+  const r = rtlOf(p);
+  if (!r.length) return `<p class="small rnone">${esc(L.rtlNone)}</p>`;
+  return `<div class="rchips">${r.map((x, i) => `<button class="rchip ${x.role}" data-rtl="${i}" title="${esc(x.from)}"><i>${esc(L.role[x.role])}</i><code>${esc(x.signal)}</code><span>${esc(x.file)}:${x.asg[0] || x.decl}</span></button>`).join('')}</div>`;
+}
+function rtlInfo() {
+  const L = t();
+  $('rtlClear').hidden = !rtlIdx;
+  if (!rtlIdx) { $('rtlInfo').textContent = L.rtlHint; return; }
+  const ok = res.paths.filter(p => rtlOf(p).length).length;
+  $('rtlInfo').textContent = L.rtlInfo(rtlFiles.length, rtlIdx.modules.size, ok, res.paths.length);
+}
+
+// Viewer: report steps on the left, RTL with highlighted lines on the right.
+let vState = null, vReturn = null;
+function openViewer(pi, ei) {
+  const p = res.paths[pi], r = rtlOf(p); if (!r.length) return;
+  vState = {p, r, sel:ei || 0, file:r[ei || 0].file};
+  vReturn = document.activeElement;
+  $('viewer').hidden = false; document.body.classList.add('noscroll');
+  drawViewer(); $('vClose').focus();
+}
+function closeViewer() { $('viewer').hidden = true; document.body.classList.remove('noscroll'); vState = null; if (vReturn) vReturn.focus(); }
+function drawViewer() {
+  const L = t(), {p, r, sel} = vState, cur = r[sel];
+  $('vTitle').innerHTML = `<code>${esc(p.src)}</code> <span class="small">→</span> <code>${esc(p.dst)}</code>`;
+  $('vSlack').textContent = `${fmt(p.slack)} ns · ${L.kind[p.kind]}`;
+  $('vSlack').className = 'vslack ' + (p.slack != null && p.slack < 0 ? 'bad' : 'good');
+  // left: the points of the path as the report lists them
+  const pts = [p.src, ...p.steps.filter(s => s.k === 'cell').map(s => s.name), p.dst];
+  const dly = [null, ...p.steps.filter(s => s.k === 'cell').map(s => s.delay), null];
+  const which = n => { const k = TPE.rtl.keyOf(rtlIdx, n, p.tool); return k ? r.findIndex(x => x.key === k) : -1; };
+  $('vSteps').innerHTML = pts.map((n, i) => {
+    const k = which(n), role = i === 0 ? L.role.start : i === pts.length - 1 ? L.role.end : '';
+    return `<li class="${k >= 0 ? 'mapped' : ''} ${k === sel ? 'on' : ''}">${k >= 0 ? `<button data-e="${k}">` : '<span>'}
+      ${role ? `<i>${esc(role)}</i>` : ''}<code>${esc(n)}</code>${dly[i] != null ? `<span class="small">${dly[i].toFixed(3)} ns</span>` : ''}
+      ${k >= 0 ? `<b>${esc(r[k].signal)}</b>` : `<em class="small">${esc(L.vNoMap)}</em>`}${k >= 0 ? '</button>' : '</span>'}</li>`;
+  }).join('');
+  $('vSteps').querySelectorAll('[data-e]').forEach(b => b.addEventListener('click', () => { vState.sel = +b.dataset.e; vState.file = r[vState.sel].file; drawViewer(); }));
+  // right: file tabs and the source
+  const files = [...new Set(r.map(x => x.file))];
+  $('vFiles').innerHTML = files.map(f => `<button role="tab" aria-selected="${f === vState.file}" data-f="${esc(f)}">${esc(f)}</button>`).join('');
+  $('vFiles').querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { vState.file = b.dataset.f; drawViewer(); }));
+  const src = rtlFiles.find(f => f.name === vState.file);
+  const here = r.filter(x => x.file === vState.file);
+  const cls = new Map();
+  here.forEach(x => { if (x.decl) cls.set(x.decl, (cls.get(x.decl) || '') + ' d'); x.asg.forEach(a => cls.set(a, (cls.get(a) || '') + ' a')); });
+  if (cur.file === vState.file) { if (cur.decl) cls.set(cur.decl, cls.get(cur.decl) + ' s'); cur.asg.forEach(a => cls.set(a, cls.get(a) + ' s')); }
+  const lines = src ? src.text.replace(/\r/g, '').split('\n') : [];
+  $('vCode').innerHTML = lines.map((l, i) => `<div class="ln${cls.get(i + 1) || ''}" id="L${i + 1}"><span>${i + 1}</span><code>${esc(l) || ' '}</code></div>`).join('');
+  $('vInfo').innerHTML = cur.file === vState.file
+    ? `<b>${esc(cur.module)}.${esc(cur.signal)}</b> · ${esc(L.vDecl)} ${cur.decl ? `<a href="#" data-l="${cur.decl}">${cur.decl}</a>` : '—'} · ${esc(L.vAsg)} ${cur.asg.map(a => `<a href="#" data-l="${a}">${a}</a>`).join(', ') || '—'}`
+    : '';
+  $('vInfo').querySelectorAll('[data-l]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); scrollLine(+a.dataset.l); }));
+  const target = cur.file === vState.file ? (cur.asg[cur.asg.length - 1] || cur.decl) : (here[0] && (here[0].asg[0] || here[0].decl));
+  if (target) scrollLine(target);
+}
+function scrollLine(n) {
+  const el = $('vCode').querySelector('#L' + n); if (!el) return;
+  const box = $('vCode'); box.scrollTop = Math.max(0, el.offsetTop - box.clientHeight / 3);
+}
+$('out').addEventListener('click', e => { const b = e.target.closest('[data-rtl]'); if (!b) return; openViewer(+b.closest('[data-pi]').dataset.pi, +b.dataset.rtl); });
+$('vClose').addEventListener('click', closeViewer);
+$('viewer').addEventListener('click', e => { if (e.target.id === 'viewer') closeViewer(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('viewer').hidden) closeViewer(); });
+const readRtl = list => Promise.all([...list].filter(f => /\.(s?v|vh|svh|vhdl?)$/i.test(f.name)).map(f => f.text().then(text => ({name:f.name, text}))))
+  .then(fs => { if (fs.length) setRtl([...rtlFiles.filter(o => !fs.some(n => n.name === o.name)), ...fs]); });
+$('rtlFile').addEventListener('change', e => { readRtl(e.target.files); e.target.value = ''; });
+$('rtlClear').addEventListener('click', () => setRtl([]));
 
 // ---------- language, help, events ----------
 function applyLang() {
@@ -233,21 +316,21 @@ function applyLang() {
   document.querySelectorAll('#themes button').forEach(b => { const k = {auto:'thAuto', light:'thLight', dark:'thDark'}[b.dataset.th]; b.title = t()[k]; b.setAttribute('aria-label', t()[k]); });
   $('themes').setAttribute('aria-label', t().thLabel);
   $('mailAddr').textContent = TPE.MAIL; $('mailLink').href = mailto(t().helpSubj, t().helpBody);
-  drawTabs(); render();
+  drawTabs(); render(); if (vState) drawViewer();
 }
 const setLang = l => { lang = l; try { localStorage.setItem('tpe-lang', l); } catch (e) {} applyLang(); };
 $('lvi').addEventListener('click', () => setLang('vi')); $('len').addEventListener('click', () => setLang('en'));
 $('helpBtn').addEventListener('click', e => { const b = $('helpBox'); b.hidden = !b.hidden; e.currentTarget.setAttribute('aria-expanded', !b.hidden); });
 $('mailCopy').addEventListener('click', e => copy(TPE.MAIL, e.currentTarget));
 $('go').addEventListener('click', () => run($('src').value, null));
-$('clear').addEventListener('click', () => { $('src').value = ''; run('', null); $('src').focus(); });
+$('clear').addEventListener('click', () => { $('src').value = ''; rtlFiles = []; rtlIdx = null; run('', null); $('src').focus(); });
 $('onlyBad').addEventListener('change', render);
 const readFile = f => { if (!f) return; const r = new FileReader(); r.onload = () => { $('src').value = r.result; run(r.result, null); }; r.readAsText(f); };
 $('file').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
 const d = $('drop');
 d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); });
 d.addEventListener('dragleave', () => d.classList.remove('over'));
-d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('over'); readFile(e.dataTransfer.files[0]); });
+d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('over'); const fs = [...e.dataTransfer.files], hdl = fs.filter(f => /\.(s?v|vh|svh|vhdl?)$/i.test(f.name)); if (hdl.length) readRtl(hdl); const rep = fs.find(f => !hdl.includes(f)); if (rep) readFile(rep); });
 
 // Theme: auto follows the viewer or the system; light and dark are fixed by the user.
 function applyTheme() {

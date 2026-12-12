@@ -54,7 +54,11 @@ Then open http://localhost:8000.
    - **Hotspots**: the start and end registers that appear most often among failing paths.
    - **Each path**: a bar splitting logic, routing and clock effects against the required time, suggested fixes, and **Step by step** with delay per cell, net and module.
 
-No report at hand? Use the **Samples** buttons (● failing, ● passing). Samples are made up and do not come from a real design.
+### Link paths to your RTL
+
+Click **Load RTL (optional)** (or drop `.v`, `.sv`, `.vhd` files on the text box) to load your source files. Each path then shows chips for its start and end registers, and clicking one opens a side-by-side view: the path's points from the report on the left, the RTL on the right with the declaration and assignment lines highlighted. Paths are linked by signal name through the instance hierarchy (Vivado `u_uart/baud_cnt_reg[3]`, Quartus `fir:u_fir|tap_q[3]`, and flattened Genus names such as `u_mac_acc_q_reg[15]`), so a signal the tool renamed may not be found.
+
+No report at hand? Use the **Samples** buttons (● failing, ● passing). Samples are made up and do not come from a real design; the ones marked **+RTL** also load matching RTL.
 
 If you paste a report from a different tool than the selected tab, the page warns you and offers to switch instead of switching on its own. Switching tabs clears the previous result.
 
@@ -73,7 +77,7 @@ Suggestions come from rules and are a starting point for investigation, not sign
 
 ## Privacy
 
-All parsing and analysis runs in JavaScript inside your browser. There is no backend: reports are never uploaded and their content is not stored. The page only remembers your language, light/dark choice and last tab.
+All parsing and analysis runs in JavaScript inside your browser. There is no backend: reports and RTL files are never uploaded and their content is not stored. The page only remembers your language, light/dark choice and last tab.
 
 ## Project layout
 
@@ -83,9 +87,11 @@ site/
   js/common.js          shared path model, module grouping, hotspots
   js/parsers/*.js       one parser per tool: vivado, quartus, cadence (Genus + Tempus), sta
   js/rules.js           fix-suggestion rules; each returns a key, the wording lives in i18n.js
+  js/rtl.js             RTL index (modules, instances, declarations, assignments) and path-to-RTL mapping
   js/i18n.js            all user-facing text, in Vietnamese and English
   js/app.js             tool tabs, input handling, rendering
   samples/              made-up reports, one failing and one passing per tool
+  samples/rtl/          made-up RTL that matches some of the sample reports
 tests/
   run.js                parses every sample, applies the rules, checks the results
 ```

@@ -1,6 +1,6 @@
 // npm test: parse every sample in site/samples, apply the rules, and check key facts.
 const fs=require('fs'),path=require('path'),assert=require('assert');
-const TPE=require('./load.js')(['common.js','parsers/vivado.js','parsers/quartus.js','parsers/cadence.js','parsers/sta.js','rules.js','i18n.js']);
+const TPE=require('./load.js')(['common.js','parsers/vivado.js','parsers/quartus.js','parsers/cadence.js','parsers/sta.js','rules.js','rtl.js','i18n.js']);
 const S=f=>fs.readFileSync(path.join(__dirname,'../site/samples',f),'utf8');
 const order=['vivado','tempus','genus','quartus','sta'];
 const go=f=>{const t=S(f);const id=order.find(p=>TPE.parsers[p].detect(t));const r=TPE.parsers[id].parse(t);r.paths.forEach(p=>p.hints=TPE.rules.hints(p));r.id=id;return r;};
@@ -20,6 +20,15 @@ const checks={
 for(const [f,c] of Object.entries(checks)){const r=go(f);c(r);
  console.log('ok',f.padEnd(36),r.id.padEnd(8),String(r.paths.length).padStart(4),'paths |',r.paths.slice(0,3).map(p=>`${p.slack}:${keys(p)}`).join('  '));
  for(const p of r.paths)for(const h of p.hints)for(const l of ['vi','en']){const x=TPE.T[l].H[h[0]](...h.slice(1));assert.ok(x&&!/undefined|NaN/.test(x),h[0]+' '+x);assert.ok(TPE.T[l].L[h[0]],'label '+h[0]);}}
+// RTL linking: every failing sample path with RTL maps its start and end
+const R=f=>({name:f,text:fs.readFileSync(path.join(__dirname,'../site/samples/rtl',f),'utf8')});
+for(const [rep,files,want] of [['vivado-demo.txt',['demo_top.v'],[['acc','sum'],['mult_a','prod'],['ctrl_en','buf_mem'],['cnt','sync_q']]],
+  ['vivado-pass.txt',['demo_uart_top.v','uart.v'],[['baud_cnt','baud_tick']]],['quartus-demo.txt',['fir.v'],[['tap_q','acc_q']]],['genus-demo.txt',['mac.v'],[['a_q','acc_q']]]]){
+  const idx=TPE.rtl.index(files.map(R)),r=go(rep);
+  const got=r.paths.filter(p=>!p.min).map(p=>TPE.rtl.resolve(p,idx)).map(x=>[x.find(y=>y.role==='start'),x.find(y=>y.role==='end')].map(y=>y&&y.signal));
+  for(const w of want)assert.ok(got.some(g=>g[0]===w[0]&&g[1]===w[1]),rep+' '+w+' got '+JSON.stringify(got));
+  console.log('ok rtl',rep.padEnd(30),JSON.stringify(want));
+}
 // both languages have the same keys
 const k=o=>Object.keys(o).sort().join();assert.equal(k(TPE.T.vi),k(TPE.T.en));assert.equal(k(TPE.T.vi.H),k(TPE.T.en.H));assert.equal(k(TPE.T.vi.L),k(TPE.T.en.L));
 console.log('all tests passed');
