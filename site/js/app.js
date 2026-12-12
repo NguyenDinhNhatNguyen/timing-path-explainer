@@ -11,12 +11,17 @@ const TOOLS = [
    cmd:`open_checkpoint <project>.runs/impl_1/<top>_routed.dcp
 report_timing -delay_type max -max_paths 50 -nworst 1 \\
   -sort_by slack -file timing_paths.rpt
-report_timing_summary -max_paths 10 -file timing_summary.rpt`,
-   samples:[{f:'samples/vivado-demo.txt', vi:'Lỗi timing', en:'Failing', st:'bad', rtl:['demo_top.v']},
-            {f:'samples/vivado-pass.txt', vi:'Đạt timing', en:'Passing', st:'good', rtl:['demo_uart_top.v', 'uart.v']}]},
+report_timing_summary -max_paths 10 -file timing_summary.rpt
+# optional: post-synthesis netlist for the three-pane view
+open_run synth_1
+write_verilog -mode funcsim -force post_synth.v`,
+   samples:[{f:'samples/vivado-demo.txt', vi:'Lỗi timing', en:'Failing', st:'bad', rtl:['demo_top.v'], nl:['demo_top_funcsim.v']},
+            {f:'samples/vivado-pass.txt', vi:'Đạt timing', en:'Passing', st:'good', rtl:['demo_uart_top.v', 'uart.v'], nl:['demo_uart_top_funcsim.v']}]},
   {id:'quartus', name:'Quartus', parsers:['quartus'], accept:'.rpt,.txt',
    cmd:`quartus_sta <project> -c <revision>
-# report: output_files/<revision>.sta.rpt`,
+# report: output_files/<revision>.sta.rpt
+# optional: Verilog netlist (.vo) for the three-pane view
+quartus_eda <project> -c <revision> --simulation --tool=modelsim --format=verilog`,
    samples:[{f:'samples/quartus-demo.txt', vi:'Lỗi timing', en:'Failing', st:'bad', rtl:['fir.v']},
             {f:'samples/quartus-pass.txt', vi:'Đạt timing', en:'Passing', st:'good'}]},
   {id:'cadence', name:'Cadence Genus / Tempus', parsers:['tempus', 'genus'], accept:'.rpt,.txt',
@@ -25,8 +30,11 @@ report_timing -max_paths 10 > timing.rpt
 # Tempus
 report_timing -check_type setup -max_paths 10 > setup.rpt
 report_timing -check_type hold -max_paths 10 > hold.rpt
-report_constraint -all_violators > violators.rpt`,
-   samples:[{f:'samples/genus-demo.txt', vi:'Genus lỗi timing', en:'Genus, failing', st:'bad', rtl:['mac.v']},
+report_constraint -all_violators > violators.rpt
+# optional: netlist for the three-pane view
+write_hdl > netlist.v            ;# Genus
+saveNetlist netlist.v            ;# Innovus`,
+   samples:[{f:'samples/genus-demo.txt', vi:'Genus lỗi timing', en:'Genus, failing', st:'bad', rtl:['mac.v'], nl:['demo_mac_netlist.v']},
             {f:'samples/genus-pass.txt', vi:'Genus đạt timing', en:'Genus, passing', st:'good'},
             {f:'samples/tempus-demo.txt', vi:'Tempus lỗi timing', en:'Tempus, failing', st:'bad'},
             {f:'samples/tempus-pass.txt', vi:'Tempus đạt timing', en:'Tempus, passing', st:'good'}]},
@@ -42,7 +50,7 @@ report_timing -delay_type max -max_paths 10 > timing.rpt`,
 const toolOf = id => TOOLS.find(t => t.id === id);
 const parserTool = pid => TOOLS.find(t => (t.parsers || []).includes(pid));
 
-let rtlFiles = [], rtlIdx = null;
+let rtlFiles = [], rtlIdx = null, nlFiles = [], nlIdx = null;
 let lang = 'vi', tab = 'vivado', raw = '', origin = null, res = {tool:'', paths:[], sum:{}}, theme = 'auto';
 try { lang = localStorage.getItem('tpe-lang') || ((navigator.language || '').startsWith('vi') ? 'vi' : 'en'); tab = localStorage.getItem('tpe-tab') || tab; theme = localStorage.getItem('tpe-theme') || 'auto'; localStorage.removeItem('tpe-last'); } catch (e) {}
 if (!toolOf(tab)) tab = 'vivado';
@@ -62,7 +70,7 @@ function drawTabs() {
       <p class="small" style="margin:10px 0 0">Email: ${esc(TPE.MAIL)}</p></div>`;
   } else {
     $('panel').innerHTML = `<div><div class="cmdhead"><b>${esc(L.exportHow)}</b><button id="cmdCopy">${esc(L.copy)}</button></div><pre>${esc(T0.cmd)}</pre></div>
-      <div><b>${esc(L.samples)}</b> <span class="small">${esc(L.sampleNote)}</span><div class="sbtns">${T0.samples.map((s, i) => `<button data-s="${i}"><i class="dot ${s.st}"></i>${esc(s[lang])}${s.rtl ? '<span class="rtag">+RTL</span>' : ''}</button>`).join('')}</div>
+      <div><b>${esc(L.samples)}</b> <span class="small">${esc(L.sampleNote)}</span><div class="sbtns">${T0.samples.map((s, i) => `<button data-s="${i}"><i class="dot ${s.st}"></i>${esc(s[lang])}${s.rtl ? `<span class="rtag">+RTL${s.nl ? ' +netlist' : ''}</span>` : ''}</button>`).join('')}</div>
       <p class="small" style="margin:10px 0 0">${esc(L.accepts)}: ${esc(T0.accept)}</p>${T0.beta ? `<p class="small betanote">${esc(L.beta)}</p>` : ''}</div>`;
     $('cmdCopy').addEventListener('click', e => copy(T0.cmd, e.currentTarget));
     $('panel').querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => loadSample(T0.samples[+b.dataset.s])));
@@ -73,13 +81,14 @@ function drawTabs() {
 function setTab(id, keep) {
   tab = id; try { localStorage.setItem('tpe-tab', id); } catch (e) {}
   drawTabs();
-  if (!keep) { $('src').value = ''; $('onlyBad').checked = false; raw = ''; origin = null; res = {tool:'', paths:[], sum:{}}; setRtl([]); }
+  if (!keep) { $('src').value = ''; $('onlyBad').checked = false; raw = ''; origin = null; res = {tool:'', paths:[], sum:{}}; setNetlist([], true); setRtl([]); }
 }
 function loadSample(s) {
   $('msg').textContent = '…';
   const get = f => fetch(f).then(r => { if (!r.ok) throw new Error(f); return r.text(); });
-  Promise.all([get(s.f), ...(s.rtl || []).map(f => get('samples/rtl/' + f).then(text => ({name:f, text})))])
-    .then(([txt, ...rtl]) => { $('src').value = txt; setRtl(rtl, true); run(txt, s); })
+  const rtl = s.rtl || [], nl = s.nl || [];
+  Promise.all([get(s.f), ...rtl.map(f => get('samples/rtl/' + f).then(text => ({name:f, text}))), ...nl.map(f => get('samples/netlist/' + f).then(text => ({name:f, text})))])
+    .then(([txt, ...hdl]) => { $('src').value = txt; setRtl(hdl.slice(0, rtl.length), true); setNetlist(hdl.slice(rtl.length), true); run(txt, s); })
     .catch(() => { $('msg').textContent = 'Không tải được mẫu / Could not load sample'; });
 }
 
@@ -230,83 +239,148 @@ function pathHTML(p, L, w) {
     <ul class="hints">${p.hints.length ? p.hints.map(h => `<li class="${h[0]}"><span class="tag2">${esc(L.L[h[0]])}</span>${esc(hintText(L, h))}</li>`).join('') : `<li class="none">${esc(L.ok)}</li>`}</ul></article>`;
 }
 
-// ---------- RTL source linking ----------
-function setRtl(files, quiet) {
-  rtlFiles = files; rtlIdx = files.length ? TPE.rtl.index(files) : null;
-  res.paths.forEach(p => p.rtl = null);
-  if (!quiet) render();
-}
+// ---------- RTL and netlist linking ----------
+const HDL = /\.(s?v|vh|svh|vhdl?|vo|vg|vm|gv)$/i;
+function setRtl(files, quiet) { rtlFiles = files; rtlIdx = files.length ? TPE.rtl.index(files) : null; res.paths.forEach(p => { p.rtl = null; p.pts = null; }); if (!quiet) render(); }
+function setNetlist(files, quiet) { nlFiles = files; nlIdx = files.length ? TPE.netlist.index(files) : null; res.paths.forEach(p => p.pts = null); if (!quiet) render(); }
 function rtlOf(p) { if (!rtlIdx) return []; if (!p.rtl) p.rtl = TPE.rtl.resolve(p, rtlIdx); return p.rtl; }
+
+// Points of a path as the report lists them, each linked to an RTL entry and a netlist cell.
+function pointsOf(p) {
+  if (p.pts) return p.pts;
+  const r = rtlOf(p), cells = p.steps.filter(s => s.k === 'cell');
+  const names = [p.src, ...cells.map(s => s.name), p.dst], dly = [null, ...cells.map(s => s.delay), null];
+  const endIdx = r.findIndex(x => x.role === 'end');
+  p.pts = names.map((n, i) => {
+    const k = rtlIdx ? TPE.rtl.keyOf(rtlIdx, n, p.tool) : null;
+    const e = k ? r.findIndex(x => x.key === k) : -1;
+    return {name:n, delay:dly[i], role:i === 0 ? 'start' : i === names.length - 1 ? 'end' : 'mid',
+      rtl:e, owner:e < 0 && i > 0 ? endIdx : -1, cell:nlIdx ? TPE.netlist.find(nlIdx, n, p.tool) : null};
+  });
+  return p.pts;
+}
 function rtlChips(p, L) {
-  if (!rtlIdx) return '';
-  const r = rtlOf(p);
-  if (!r.length) return `<p class="small rnone">${esc(L.rtlNone)}</p>`;
-  return `<div class="rchips">${r.map((x, i) => `<button class="rchip ${x.role}" data-rtl="${i}" title="${esc(x.from)}"><i>${esc(L.role[x.role])}</i><code>${esc(x.signal)}</code><span>${esc(x.file)}:${x.asg[0] || x.decl}</span></button>`).join('')}</div>`;
+  if (!rtlIdx && !nlIdx) return '';
+  const r = rtlOf(p), pts = pointsOf(p), nl = pts.filter(x => x.cell).length;
+  const chips = r.map((x, i) => `<button class="rchip ${x.role}" data-pt="${pts.findIndex(q => q.rtl === i)}" title="${esc(x.from)}"><i>${esc(L.role[x.role])}</i><code>${esc(x.signal)}</code><span>${esc(x.file)}:${x.asg[0] || x.decl}</span></button>`).join('');
+  const open = `<button class="rchip open" data-pt="0"><i>${esc(L.vOpenTag)}</i><span>${esc(L.vOpen(!!rtlIdx, !!nlIdx, nl, pts.length))}</span></button>`;
+  const none = rtlIdx && !r.length ? `<span class="small rnone">${esc(L.rtlNone)}</span>` : '';
+  return `<div class="rchips">${chips}${open}${none}</div>`;
 }
 function rtlInfo() {
   const L = t();
-  $('rtlClear').hidden = !rtlIdx;
-  if (!rtlIdx) { $('rtlInfo').textContent = L.rtlHint; return; }
-  const ok = res.paths.filter(p => rtlOf(p).length).length;
-  $('rtlInfo').textContent = L.rtlInfo(rtlFiles.length, rtlIdx.modules.size, ok, res.paths.length);
+  $('rtlClear').hidden = !rtlIdx; $('nlClear').hidden = !nlIdx;
+  const parts = [];
+  if (rtlIdx) parts.push(L.rtlInfo(rtlFiles.length, rtlIdx.modules.size, res.paths.filter(p => rtlOf(p).length).length, res.paths.length));
+  if (nlIdx) parts.push(L.nlInfo(nlFiles.length, nlIdx.count, res.paths.filter(p => pointsOf(p).some(x => x.cell)).length, res.paths.length));
+  $('rtlInfo').textContent = parts.length ? parts.join(' · ') : L.rtlHint;
 }
 
-// Viewer: report steps on the left, RTL with highlighted lines on the right.
+// Viewer: report points | RTL | netlist. Large files are drawn only around the lines that matter.
 let vState = null, vReturn = null;
-function openViewer(pi, ei) {
-  const p = res.paths[pi], r = rtlOf(p); if (!r.length) return;
-  vState = {p, r, sel:ei || 0, file:r[ei || 0].file};
+function openViewer(pi, pt) {
+  const p = res.paths[pi]; if (!p) return;
+  const pts = pointsOf(p);
+  vState = {p, pts, sel:Math.max(0, pt || 0), rf:null, nf:null};
   vReturn = document.activeElement;
   $('viewer').hidden = false; document.body.classList.add('noscroll');
   drawViewer(); $('vClose').focus();
 }
 function closeViewer() { $('viewer').hidden = true; document.body.classList.remove('noscroll'); vState = null; if (vReturn) vReturn.focus(); }
+
+function codeHTML(text, marks, focus) {
+  const lines = text.replace(/\r/g, '').split('\n'), n = lines.length, L = t();
+  const row = i => `<div class="ln${marks.get(i + 1) || ''}" id="L${i + 1}"><span>${i + 1}</span><code>${esc(lines[i]) || ' '}</code></div>`;
+  if (n <= 2500) return lines.map((_, i) => row(i)).join('');
+  // windowed: ±30 lines around every marked line and the focus
+  const keep = new Set();
+  [...marks.keys(), focus].filter(Boolean).forEach(l => { for (let k = Math.max(1, l - 30); k <= Math.min(n, l + 30); k++) keep.add(k); });
+  const out = []; let last = 0;
+  [...keep].sort((a, b) => a - b).forEach(l => { if (l - last > 1) out.push(`<div class="gap">${esc(L.vGap(l - last - 1))}</div>`); out.push(row(l - 1)); last = l; });
+  if (n - last > 0) out.push(`<div class="gap">${esc(L.vGap(n - last))}</div>`);
+  return out.join('');
+}
+function tabsHTML(files, cur, attr) { return files.map(f => `<button role="tab" aria-selected="${f === cur}" ${attr}="${esc(f)}">${esc(f)}</button>`).join(''); }
+function scrollIn(box, n) { const el = box.querySelector('#L' + n); if (el) box.scrollTop = Math.max(0, el.offsetTop - box.clientHeight / 3); }
+
 function drawViewer() {
-  const L = t(), {p, r, sel} = vState, cur = r[sel];
+  const L = t(), {p, pts} = vState, cur = pts[vState.sel], r = rtlOf(p);
   $('vTitle').innerHTML = `<code>${esc(p.src)}</code> <span class="small">→</span> <code>${esc(p.dst)}</code>`;
   $('vSlack').textContent = `${fmt(p.slack)} ns · ${L.kind[p.kind]}`;
   $('vSlack').className = 'vslack ' + (p.slack != null && p.slack < 0 ? 'bad' : 'good');
-  // left: the points of the path as the report lists them
-  const pts = [p.src, ...p.steps.filter(s => s.k === 'cell').map(s => s.name), p.dst];
-  const dly = [null, ...p.steps.filter(s => s.k === 'cell').map(s => s.delay), null];
-  const which = n => { const k = TPE.rtl.keyOf(rtlIdx, n, p.tool); return k ? r.findIndex(x => x.key === k) : -1; };
-  $('vSteps').innerHTML = pts.map((n, i) => {
-    const k = which(n), role = i === 0 ? L.role.start : i === pts.length - 1 ? L.role.end : '';
-    return `<li class="${k >= 0 ? 'mapped' : ''} ${k === sel ? 'on' : ''}">${k >= 0 ? `<button data-e="${k}">` : '<span>'}
-      ${role ? `<i>${esc(role)}</i>` : ''}<code>${esc(n)}</code>${dly[i] != null ? `<span class="small">${dly[i].toFixed(3)} ns</span>` : ''}
-      ${k >= 0 ? `<b>${esc(r[k].signal)}</b>` : `<em class="small">${esc(L.vNoMap)}</em>`}${k >= 0 ? '</button>' : '</span>'}</li>`;
+  $('viewer').classList.toggle('three', !!(rtlIdx && nlIdx));
+  // left: points
+  $('vSteps').innerHTML = pts.map((x, i) => {
+    const e = x.rtl >= 0 ? r[x.rtl] : x.owner >= 0 ? r[x.owner] : null;
+    const tag = x.rtl >= 0 ? `<b>${esc(e.signal)}</b>` : e ? `<em class="small">${esc(L.vInLogic(e.signal))}</em>` : rtlIdx ? `<em class="small">${esc(L.vNoMap)}</em>` : '';
+    return `<li class="${i === vState.sel ? 'on' : ''}"><button data-i="${i}">${x.role !== 'mid' ? `<i>${esc(L.role[x.role])}</i>` : ''}<code>${esc(x.name)}</code>
+      <span class="small">${x.cell ? esc(x.cell.type) + ' · ' : ''}${x.delay != null ? x.delay.toFixed(3) + ' ns' : ''}</span>${tag}</button></li>`;
   }).join('');
-  $('vSteps').querySelectorAll('[data-e]').forEach(b => b.addEventListener('click', () => { vState.sel = +b.dataset.e; vState.file = r[vState.sel].file; drawViewer(); }));
-  // right: file tabs and the source
-  const files = [...new Set(r.map(x => x.file))];
-  $('vFiles').innerHTML = files.map(f => `<button role="tab" aria-selected="${f === vState.file}" data-f="${esc(f)}">${esc(f)}</button>`).join('');
-  $('vFiles').querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { vState.file = b.dataset.f; drawViewer(); }));
-  const src = rtlFiles.find(f => f.name === vState.file);
-  const here = r.filter(x => x.file === vState.file);
-  const cls = new Map();
-  here.forEach(x => { if (x.decl) cls.set(x.decl, (cls.get(x.decl) || '') + ' d'); x.asg.forEach(a => cls.set(a, (cls.get(a) || '') + ' a')); });
-  if (cur.file === vState.file) { if (cur.decl) cls.set(cur.decl, cls.get(cur.decl) + ' s'); cur.asg.forEach(a => cls.set(a, cls.get(a) + ' s')); }
-  const lines = src ? src.text.replace(/\r/g, '').split('\n') : [];
-  $('vCode').innerHTML = lines.map((l, i) => `<div class="ln${cls.get(i + 1) || ''}" id="L${i + 1}"><span>${i + 1}</span><code>${esc(l) || ' '}</code></div>`).join('');
-  $('vInfo').innerHTML = cur.file === vState.file
-    ? `<b>${esc(cur.module)}.${esc(cur.signal)}</b> · ${esc(L.vDecl)} ${cur.decl ? `<a href="#" data-l="${cur.decl}">${cur.decl}</a>` : '—'} · ${esc(L.vAsg)} ${cur.asg.map(a => `<a href="#" data-l="${a}">${a}</a>`).join(', ') || '—'}`
-    : '';
-  $('vInfo').querySelectorAll('[data-l]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); scrollLine(+a.dataset.l); }));
-  const target = cur.file === vState.file ? (cur.asg[cur.asg.length - 1] || cur.decl) : (here[0] && (here[0].asg[0] || here[0].decl));
-  if (target) scrollLine(target);
+  $('vSteps').querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { vState.sel = +b.dataset.i; vState.rf = vState.nf = null; drawViewer(); }));
+
+  // RTL pane
+  $('vRtl').hidden = !rtlIdx;
+  if (rtlIdx) {
+    const e = cur.rtl >= 0 ? r[cur.rtl] : cur.owner >= 0 ? r[cur.owner] : null;
+    const files = [...new Set(r.map(x => x.file))];
+    const file = vState.rf || (e && e.file) || files[0] || rtlFiles[0].name;
+    const marks = new Map(), add = (l, c) => l && marks.set(l, (marks.get(l) || '') + c);
+    r.filter(x => x.file === file).forEach(x => { add(x.decl, ' d'); x.asg.forEach(a => add(a, ' a')); });
+    if (e && e.file === file) { add(e.decl, ' s'); e.asg.forEach(a => add(a, ' s')); }
+    $('vRfiles').innerHTML = tabsHTML(files.length ? files : [file], file, 'data-rf');
+    $('vRfiles').querySelectorAll('[data-rf]').forEach(b => b.addEventListener('click', () => { vState.rf = b.dataset.rf; drawViewer(); }));
+    $('vRinfo').innerHTML = e && e.file === file ? `<b>${esc(e.module)}.${esc(e.signal)}</b>${cur.rtl < 0 ? ` <span>(${esc(L.vInLogic(e.signal))})</span>` : ''} · ${esc(L.vDecl)} ${e.decl ? `<a href="#" data-l="${e.decl}">${e.decl}</a>` : '—'} · ${esc(L.vAsg)} ${e.asg.map(a => `<a href="#" data-l="${a}">${a}</a>`).join(', ') || '—'}`
+      : `<span>${esc(rtlIdx && !r.length ? L.rtlNone : L.vNoMap)}</span>`;
+    const focus = e && e.file === file ? (e.asg[e.asg.length - 1] || e.decl) : null;
+    const src = rtlFiles.find(f => f.name === file);
+    $('vRcode').innerHTML = src ? codeHTML(src.text, marks, focus) : '';
+    $('vRinfo').querySelectorAll('[data-l]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); scrollIn($('vRcode'), +a.dataset.l); }));
+    scrollIn($('vRcode'), focus || [...marks.keys()][0] || 1);
+  }
+  // Netlist pane
+  $('vNl').hidden = !nlIdx;
+  if (nlIdx) {
+    const cells = pts.map(x => x.cell).filter(Boolean), files = [...new Set(cells.map(c => c.file))];
+    const file = vState.nf || (cur.cell && cur.cell.file) || files[0] || nlFiles[0].name;
+    const marks = new Map(), span = (c, cls) => { for (let l = c.start; l <= c.end; l++) marks.set(l, (marks.get(l) || '') + cls); };
+    cells.filter(c => c.file === file).forEach(c => span(c, ' a'));
+    if (cur.cell && cur.cell.file === file) span(cur.cell, ' s');
+    $('vNfiles').innerHTML = tabsHTML(files.length ? files : [file], file, 'data-nf');
+    $('vNfiles').querySelectorAll('[data-nf]').forEach(b => b.addEventListener('click', () => { vState.nf = b.dataset.nf; drawViewer(); }));
+    $('vNinfo').innerHTML = cur.cell ? `<b>${esc(cur.cell.type)}</b> <code>${esc(cur.cell.name)}</code> · ${esc(L.vIn)} <code>${esc(cur.cell.module)}</code> · ${esc(L.vLine)} <a href="#" data-l="${cur.cell.line}">${cur.cell.line}</a>`
+      : `<span>${esc(L.vNlNone)}</span>`;
+    const src = nlFiles.find(f => f.name === file);
+    $('vNcode').innerHTML = src ? codeHTML(src.text, marks, cur.cell && cur.cell.line) : '';
+    $('vNinfo').querySelectorAll('[data-l]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); scrollIn($('vNcode'), +a.dataset.l); }));
+    scrollIn($('vNcode'), (cur.cell && cur.cell.file === file && cur.cell.start) || [...marks.keys()][0] || 1);
+  }
 }
-function scrollLine(n) {
-  const el = $('vCode').querySelector('#L' + n); if (!el) return;
-  const box = $('vCode'); box.scrollTop = Math.max(0, el.offsetTop - box.clientHeight / 3);
-}
-$('out').addEventListener('click', e => { const b = e.target.closest('[data-rtl]'); if (!b) return; openViewer(+b.closest('[data-pi]').dataset.pi, +b.dataset.rtl); });
+$('out').addEventListener('click', e => { const b = e.target.closest('[data-pt]'); if (!b) return; openViewer(+b.closest('[data-pi]').dataset.pi, +b.dataset.pt); });
 $('vClose').addEventListener('click', closeViewer);
 $('viewer').addEventListener('click', e => { if (e.target.id === 'viewer') closeViewer(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('viewer').hidden) closeViewer(); });
-const readRtl = list => Promise.all([...list].filter(f => /\.(s?v|vh|svh|vhdl?)$/i.test(f.name)).map(f => f.text().then(text => ({name:f.name, text}))))
-  .then(fs => { if (fs.length) setRtl([...rtlFiles.filter(o => !fs.some(n => n.name === o.name)), ...fs]); });
-$('rtlFile').addEventListener('change', e => { readRtl(e.target.files); e.target.value = ''; });
+document.addEventListener('keydown', e => {
+  if ($('viewer').hidden) return;
+  if (e.key === 'Escape') closeViewer();
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest && e.target.closest('#vSteps')) {
+    e.preventDefault(); vState.sel = Math.min(vState.pts.length - 1, Math.max(0, vState.sel + (e.key === 'ArrowDown' ? 1 : -1))); vState.rf = vState.nf = null; drawViewer();
+    const b = $('vSteps').querySelector(`[data-i="${vState.sel}"]`); if (b) b.focus();
+  }
+});
+// Files are sorted into RTL or netlist by name and content, whichever button was used.
+function readHdl(list, prefer) {
+  return Promise.all([...list].filter(f => HDL.test(f.name)).map(f => f.text().then(text => ({name:f.name, text}))))
+    .then(fs => {
+      const nl = fs.filter(f => prefer === 'nl' ? !/\.vhdl?$/i.test(f.name) : TPE.netlist.looksLikeNetlist(f.name, f.text)), rt = fs.filter(f => !nl.includes(f));
+      const merge = (old, add) => [...old.filter(o => !add.some(n => n.name === o.name)), ...add];
+      if (rt.length) setRtl(merge(rtlFiles, rt), true);
+      if (nl.length) setNetlist(merge(nlFiles, nl), true);
+      if (fs.length) render();
+    });
+}
+$('rtlFile').addEventListener('change', e => { readHdl(e.target.files, 'rtl'); e.target.value = ''; });
+$('nlFile').addEventListener('change', e => { readHdl(e.target.files, 'nl'); e.target.value = ''; });
 $('rtlClear').addEventListener('click', () => setRtl([]));
+$('nlClear').addEventListener('click', () => setNetlist([]));
 
 // ---------- language, help, events ----------
 function applyLang() {
@@ -323,14 +397,14 @@ $('lvi').addEventListener('click', () => setLang('vi')); $('len').addEventListen
 $('helpBtn').addEventListener('click', e => { const b = $('helpBox'); b.hidden = !b.hidden; e.currentTarget.setAttribute('aria-expanded', !b.hidden); });
 $('mailCopy').addEventListener('click', e => copy(TPE.MAIL, e.currentTarget));
 $('go').addEventListener('click', () => run($('src').value, null));
-$('clear').addEventListener('click', () => { $('src').value = ''; rtlFiles = []; rtlIdx = null; run('', null); $('src').focus(); });
+$('clear').addEventListener('click', () => { $('src').value = ''; rtlFiles = []; rtlIdx = null; nlFiles = []; nlIdx = null; run('', null); $('src').focus(); });
 $('onlyBad').addEventListener('change', render);
 const readFile = f => { if (!f) return; const r = new FileReader(); r.onload = () => { $('src').value = r.result; run(r.result, null); }; r.readAsText(f); };
 $('file').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
 const d = $('drop');
 d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); });
 d.addEventListener('dragleave', () => d.classList.remove('over'));
-d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('over'); const fs = [...e.dataTransfer.files], hdl = fs.filter(f => /\.(s?v|vh|svh|vhdl?)$/i.test(f.name)); if (hdl.length) readRtl(hdl); const rep = fs.find(f => !hdl.includes(f)); if (rep) readFile(rep); });
+d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('over'); const fs = [...e.dataTransfer.files], hdl = fs.filter(f => HDL.test(f.name)); if (hdl.length) readHdl(hdl); const rep = fs.find(f => !hdl.includes(f)); if (rep) readFile(rep); });
 
 // Theme: auto follows the viewer or the system; light and dark are fixed by the user.
 function applyTheme() {

@@ -54,11 +54,17 @@ Then open http://localhost:8000.
    - **Hotspots**: the start and end registers that appear most often among failing paths.
    - **Each path**: a bar splitting logic, routing and clock effects against the required time, suggested fixes, and **Step by step** with delay per cell, net and module.
 
-### Link paths to your RTL
+### Link paths to your RTL and netlist
 
-Click **Load RTL (optional)** (or drop `.v`, `.sv`, `.vhd` files on the text box) to load your source files. Each path then shows chips for its start and end registers, and clicking one opens a side-by-side view: the path's points from the report on the left, the RTL on the right with the declaration and assignment lines highlighted. Paths are linked by signal name through the instance hierarchy (Vivado `u_uart/baud_cnt_reg[3]`, Quartus `fir:u_fir|tap_q[3]`, and flattened Genus names such as `u_mac_acc_q_reg[15]`), so a signal the tool renamed may not be found.
+Each path can be opened in a three-pane view: the path's points from the report, the RTL that creates them, and the post-synthesis netlist cells they map to.
 
-No report at hand? Use the **Samples** buttons (● failing, ● passing). Samples are made up and do not come from a real design; the ones marked **+RTL** also load matching RTL.
+- **Load RTL (optional)**: Verilog HDL (`.v`), SystemVerilog (`.sv`) or VHDL (`.vhd`). Start and end registers appear as chips on each path; cells with no RTL name of their own (LUTs, generated gates) are shown as part of the logic driving the end register.
+- **Load netlist (optional)**: a post-synthesis Verilog netlist, for example from Vivado `write_verilog -mode funcsim`, Genus `write_hdl`, Innovus `saveNetlist`, or Quartus `.vo`. Every cell on the path, generated gates included, is linked to its instance.
+- Dropped `.v` files are sorted into RTL or netlist automatically. Large netlists are shown only around the lines that matter.
+
+Linking follows the instance hierarchy and signal names: Vivado `u_uart/baud_cnt_reg[3]`, generate blocks such as `gen_lane[1].u_lane/...`, Quartus `fir:u_fir|tap_q[3]`, flattened Genus names such as `u_mac_acc_q_reg[15]`, and renamed registers (`_rep`, `_fret`, `_bret`, `~DUPLICATE`). A signal that the tool renamed in some other way may still not be found.
+
+No report at hand? Use the **Samples** buttons (● failing, ● passing). Samples are made up and do not come from a real design; the ones marked **+RTL** / **+netlist** also load a matching RTL and netlist.
 
 If you paste a report from a different tool than the selected tab, the page warns you and offers to switch instead of switching on its own. Switching tabs clears the previous result.
 
@@ -77,7 +83,7 @@ Suggestions come from rules and are a starting point for investigation, not sign
 
 ## Privacy
 
-All parsing and analysis runs in JavaScript inside your browser. There is no backend: reports and RTL files are never uploaded and their content is not stored. The page only remembers your language, light/dark choice and last tab.
+All parsing and analysis runs in JavaScript inside your browser. There is no backend: reports, RTL and netlists are never uploaded and their content is not stored. The page only remembers your language, light/dark choice and last tab.
 
 ## Project layout
 
@@ -88,12 +94,15 @@ site/
   js/parsers/*.js       one parser per tool: vivado, quartus, cadence (Genus + Tempus), sta
   js/rules.js           fix-suggestion rules; each returns a key, the wording lives in i18n.js
   js/rtl.js             RTL index (modules, instances, declarations, assignments) and path-to-RTL mapping
+  js/netlist.js         post-synthesis Verilog netlist index and path-to-cell mapping
   js/i18n.js            all user-facing text, in Vietnamese and English
   js/app.js             tool tabs, input handling, rendering
   samples/              made-up reports, one failing and one passing per tool
   samples/rtl/          made-up RTL that matches some of the sample reports
+  samples/netlist/      made-up post-synthesis netlists for the same samples
 tests/
   run.js                parses every sample, applies the rules, checks the results
+  rtl/                  small SystemVerilog and VHDL designs for the RTL-mapping tests
 ```
 
 No build step and no dependencies.

@@ -72,23 +72,25 @@
 
   // Name of the signal a netlist cell was built from: acc_reg[3] -> acc, sum[3]_i_5 -> sum, baud_tick_reg_i_2 -> baud_tick.
   function baseName(n) {
-    let s = String(n).replace(/\\/g, '').replace(/\[[^\]]*\]/g, '');
+    let s = String(n).replace(/\\/g, '').replace(/~.*$/, '').replace(/\[[^\]]*\]/g, '');
     let prev;
-    do { prev = s; s = s.replace(/_i_\d+$|_i$|__\d+$|_n_\d+$|_(?:rep|replica)(?:_\d+)?$|_carry(?:__\d+)?$|_reg$|_inferred$/, ''); } while (s !== prev && s);
+    do { prev = s; s = s.replace(/_i_\d+$|_i$|__\d+$|_n_\d+$|_(?:rep|replica)(?:_\d+)?$|_carry(?:__\d+)?$|_[fb]ret$|_reg$|_inferred$|_CE$|_bufg$/, ''); } while (s !== prev && s);
     return s;
   }
   const generated = n => /^(g\d+|FE_\w+|n_\d+|U\d+|CTS_\w+|\d)/.test(n);
 
+  // gen_lane[0].u_lane -> u_lane, u_core[2] -> u_core (generate blocks and instance arrays)
+  const instOf = p => p.replace(/^.*\./, '').replace(/\[[^\]]*\]$/, '');
   // Split a netlist name into instance hierarchy and leaf, per tool.
   function split(name, tool) {
     let n = String(name);
     if (tool === 'quartus') {
       const parts = n.split('|'), leaf = parts.pop();
-      return {hier:parts.map(p => { const [type, inst] = p.includes(':') ? p.split(':') : [null, p]; return {inst, type}; }), leaf};
+      return {hier:parts.map(p => { const [type, inst] = p.includes(':') ? p.split(':') : [null, p]; return {inst:instOf(inst), type}; }), leaf};
     }
     if (tool !== 'tempus') n = n.replace(/\/[A-Za-z][A-Za-z0-9_]*(\[\d+\])?$/, '');   // strip the pin
     const parts = n.split('/'), leaf = parts.pop();
-    return {hier:parts.map(inst => ({inst, type:null})), leaf};
+    return {hier:parts.filter(Boolean).map(inst => ({inst:instOf(inst), type:null})), leaf};
   }
 
   // Walk the instance path from a top module.
@@ -97,7 +99,12 @@
     if (hier[hier.length - 1].type && idx.modules.has(hier[hier.length - 1].type)) return [idx.modules.get(hier[hier.length - 1].type)];
     for (const top of idx.tops) {
       let m = idx.modules.get(top), ok = true;
-      for (const h of hier) { const c = m.insts.find(i => i.inst === h.inst); if (!c) { ok = false; break; } m = idx.modules.get(c.type); }
+      for (const h of hier) {
+        // generate scopes that the netlist name keeps but that hold no instance of their own are skipped
+        const c = m.insts.find(i => i.inst === h.inst);
+        if (!c) { if (/^(gen|g_|genblk)/i.test(h.inst)) continue; ok = false; break; }
+        m = idx.modules.get(c.type);
+      }
       if (ok && m) return [m];
     }
     const last = hier[hier.length - 1].inst;           // fall back to any instance with that name

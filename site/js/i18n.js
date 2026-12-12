@@ -5,7 +5,10 @@
   TPE.MAIL = MAIL;
   TPE.T = {
   vi: {
-    rtlLoad: 'Nạp RTL (tuỳ chọn)', rtlClear: 'Bỏ RTL', rtlHint: 'Nạp file Verilog, SystemVerilog hoặc VHDL để nối từng path với dòng code tạo ra nó. File cũng chỉ xử lý trong trình duyệt.',
+    rtlLoad: 'Nạp RTL (tuỳ chọn)', rtlClear: 'Bỏ RTL', rtlHint: 'Nạp RTL (Verilog HDL, SystemVerilog, VHDL) và netlist sau tổng hợp (Verilog) để xem mỗi path cạnh dòng code và cell tạo ra nó. File chỉ xử lý trong trình duyệt.',
+    nlLoad: 'Nạp netlist (tuỳ chọn)', nlClear: 'Bỏ netlist', nlInfo: (f, c, ok, tot) => `${f} file netlist, ${c} cell · nối được ${ok}/${tot} path`,
+    vOpenTag: 'Mở', vOpen: (r, n, k, t) => [r ? 'RTL' : '', n ? `netlist ${k}/${t} cell` : ''].filter(Boolean).join(' · '), vInLogic: s => `thuộc logic tạo ra ${s}`, vGap: n => `… ${n} dòng …`,
+    vNl: 'Netlist sau tổng hợp', vNlNone: 'Không tìm thấy cell này trong netlist đã nạp.', vIn: 'trong module', vLine: 'dòng', vLgPath: 'Cell trên path',
     rtlInfo: (f, m, ok, tot) => `${f} file RTL, ${m} module · nối được ${ok}/${tot} path`, rtlNone: 'Không tìm thấy path này trong RTL đã nạp.',
     role: {start:'Bắt đầu', mid:'Đi qua', end:'Kết thúc'}, vClose: 'Đóng', vSteps: 'Các điểm trên path (theo báo cáo)', vSrc: 'Mã RTL',
     vNoMap: 'chưa nối được', vDecl: 'khai báo dòng', vAsg: 'gán giá trị dòng', vLgSel: 'Đang chọn', vLgAsg: 'Dòng gán giá trị', vLgDecl: 'Dòng khai báo',
@@ -82,7 +85,10 @@
       tight: (sl, p) => `Đạt timing nhưng slack chỉ còn ${sl} ns (${p} chu kỳ). Chỉ một thay đổi nhỏ cũng có thể làm path này lỗi.`}
   },
   en: {
-    rtlLoad: 'Load RTL (optional)', rtlClear: 'Remove RTL', rtlHint: 'Load Verilog, SystemVerilog or VHDL files to link each path to the lines that create it. They are only processed in your browser too.',
+    rtlLoad: 'Load RTL (optional)', rtlClear: 'Remove RTL', rtlHint: 'Load RTL (Verilog HDL, SystemVerilog, VHDL) and a post-synthesis Verilog netlist to see each path next to the code and cells that create it. Files are only processed in your browser.',
+    nlLoad: 'Load netlist (optional)', nlClear: 'Remove netlist', nlInfo: (f, c, ok, tot) => `${f} netlist ${f > 1 ? 'files' : 'file'}, ${c} cells · ${ok}/${tot} paths linked`,
+    vOpenTag: 'Open', vOpen: (r, n, k, t) => [r ? 'RTL' : '', n ? `netlist ${k}/${t} cells` : ''].filter(Boolean).join(' · '), vInLogic: s => `part of the logic driving ${s}`, vGap: n => `… ${n} lines …`,
+    vNl: 'Post-synthesis netlist', vNlNone: 'This cell was not found in the loaded netlist.', vIn: 'in module', vLine: 'line', vLgPath: 'Cells on the path',
     rtlInfo: (f, m, ok, tot) => `${f} RTL ${f > 1 ? 'files' : 'file'}, ${m} ${m > 1 ? 'modules' : 'module'} · ${ok}/${tot} paths linked`, rtlNone: 'This path was not found in the loaded RTL.',
     role: {start:'Start', mid:'Through', end:'End'}, vClose: 'Close', vSteps: 'Points on the path (from the report)', vSrc: 'RTL source',
     vNoMap: 'not linked', vDecl: 'declared at line', vAsg: 'assigned at line', vLgSel: 'Selected', vLgAsg: 'Assignment', vLgDecl: 'Declaration',
