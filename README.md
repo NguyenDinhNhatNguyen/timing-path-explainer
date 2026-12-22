@@ -1,5 +1,7 @@
 # Timing Path Explainer
 
+Part of [hw-explainers](https://github.com/NguyenDinhNhatNguyen/hw-explainers), with the other hardware tools and the VS Code extension.
+
 Read FPGA and ASIC timing reports from Vivado, Quartus, Cadence Genus/Tempus and OpenSTA right in your browser. Each path is broken down to show where its delay goes, the worst registers are grouped into hotspots, and every failing path gets a likely fix. Reports never leave your machine.
 
 ![Timing Path Explainer analyzing a Vivado report with four failing paths](docs/screenshot-light.png)
